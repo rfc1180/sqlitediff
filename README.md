@@ -33,9 +33,9 @@ Data:
 - **Zero dependencies** — pure Python 3.10+ stdlib (`sqlite3`).
 - **Strictly read-only** — opens databases with SQLite URI `mode=ro` and `PRAGMA query_only = ON`.
 - **Full schema diff** — tables, columns (`type`, `NOT NULL`, `DEFAULT`, `PRIMARY KEY`), indexes, views, and triggers.
-- **Row-level data diff (`--data`)** — inserts, updates, and deletes keyed by single/composite PK or `rowid`, with `--tables` and `--limit`.
+- **Row-level data diff (`--data`)** — inserts, updates, and deletes keyed by single/composite PK or `rowid`, with `--tables`, `--exclude-tables`, and `--limit`.
 - **Executable SQL migrations (`--sql`)** — transaction-wrapped `CREATE`/`DROP`/`ALTER` (including table rebuilds) and `INSERT`/`UPDATE`/`DELETE`.
-- **Automation-ready** — structured `--json`, CI exit codes (`0`/`1`/`2`), and built-in MCP stdio server (`--mcp`).
+- **Automation-ready** — compact `--summary` counts for CI/PR logs, structured `--json`, CI exit codes (`0`/`1`/`2`), `NO_COLOR` support, and built-in MCP stdio server (`--mcp`).
 
 ## Install
 
@@ -56,11 +56,19 @@ PYTHONPATH=src python3 -m sqlitediff old.db new.db
 ## Usage
 
 ```bash
-sqlitediff old.db new.db                                  # Schema diff
-sqlitediff old.db new.db --data                           # Schema + row-level data diff
-sqlitediff old.db new.db --data --sql > migrate.sql       # Executable SQL migration
-sqlitediff old.db new.db --data --json                    # Machine-readable JSON
-sqlitediff old.db new.db --data --tables users --limit 50 # Filtered & bounded
+sqlitediff old.db new.db                                       # Schema diff
+sqlitediff old.db new.db --data                                # Schema + row-level data diff
+sqlitediff old.db new.db --data --summary                      # Compact drift counts for CI/PRs
+sqlitediff old.db new.db --data --sql > migrate.sql            # Executable SQL migration
+sqlitediff old.db new.db --data --json                         # Machine-readable JSON
+sqlitediff old.db new.db --data --tables users --limit 50      # Filtered & bounded
+sqlitediff old.db new.db --data --exclude-tables sessions,logs # Skip noisy tables
+```
+
+Try the self-contained schema migration demo:
+
+```bash
+./examples/demo.sh
 ```
 
 ## Flags
@@ -70,7 +78,9 @@ sqlitediff old.db new.db --data --tables users --limit 50 # Filtered & bounded
 | `--data` | Include row-level data diff (inserts, updates, deletes) |
 | `--sql` | Output transaction-wrapped SQL migration (`BEGIN TRANSACTION; ... COMMIT;`) |
 | `--json` | Output structured JSON diff |
+| `--summary` | Output compact one-screen table/schema/row drift counts |
 | `--tables T1,T2` | Comma-separated list of tables to compare |
+| `--exclude-tables T1,T2` | Comma-separated list of tables to skip (e.g. `sessions,audit_log`) |
 | `--limit N` | Max row changes per table with `--data` (`0` = unlimited, default: `1000`) |
 | `--color` / `--no-color` | Force or disable ANSI colors (respects `NO_COLOR`) |
 | `--mcp` | Run as a zero-dependency MCP stdio server |
