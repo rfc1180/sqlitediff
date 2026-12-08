@@ -5,12 +5,14 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from sqlitediff import __version__
 from sqlitediff.cli import handle_request, main, serve_stdio
@@ -100,6 +102,102 @@ class TestCLI(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("\033[", out)
 
+    def test_summary_flag_identical_and_drift(self) -> None:
+        old_db, new_db = self.root / "old.db", self.root / "new.db"
+        _create_db(
+            old_db,
+            "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO users VALUES (1, 'alice');",
+        )
+        _create_db(
+            new_db,
+            """
+            CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, role TEXT);
+            INSERT INTO users VALUES (1, 'alice', 'admin'), (2, 'bob', 'member');
+            """,
+        )
+
+        code0, out0, _ = self._run_main([str(old_db), str(old_db), "--summary", "--no-color"])
+        self.assertEqual(code0, 0)
+        self.assertEqual(out0, "No differences found.\n")
+
+        code1, out1, _ = self._run_main([str(old_db), str(new_db), "--data", "--summary", "--no-color"])
+        self.assertEqual(code1, 1)
+        self.assertIn("Summary:", out1)
+        self.assertIn("Tables:", out1)
+        self.assertIn("Columns:", out1)
+        self.assertIn("Data:", out1)
+        self.assertIn("users: +1 / ~1 / -0", out1)
+
+        code_conflict, _, err_conflict = self._run_main([str(old_db), str(new_db), "--summary", "--json"])
+        self.assertEqual(code_conflict, 2)
+        self.assertIn("not allowed with argument", err_conflict)
+
+    def test_exclude_tables_flag(self) -> None:
+        old_db, new_db = self.root / "old.db", self.root / "new.db"
+        _create_db(
+            old_db,
+            "CREATE TABLE users (id INTEGER PRIMARY KEY); CREATE TABLE sessions (id INTEGER PRIMARY KEY);",
+        )
+        _create_db(
+            new_db,
+            """
+            CREATE TABLE users (id INTEGER PRIMARY KEY);
+            CREATE TABLE sessions (id INTEGER PRIMARY KEY, token TEXT);
+            CREATE TABLE audit_log (id INTEGER PRIMARY KEY, msg TEXT);
+            """,
+        )
+
+        code, out, _ = self._run_main(
+            [str(old_db), str(new_db), "--exclude-tables", "sessions,audit_log", "--no-color"]
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "No differences found.\n")
+
+        code_partial, out_partial, _ = self._run_main(
+            [str(old_db), str(new_db), "--exclude-tables", "sessions", "--no-color"]
+        )
+        self.assertEqual(code_partial, 1)
+        self.assertIn("audit_log", out_partial)
+        self.assertNotIn("sessions", out_partial)
+
+        code_empty, _, err_empty = self._run_main([str(old_db), str(new_db), "--exclude-tables", " , "])
+        self.assertEqual(code_empty, 2)
+        self.assertIn("--exclude-tables must specify at least one table name", err_empty)
+
+    def test_no_color_env_var(self) -> None:
+        old_db, new_db = self.root / "old.db", self.root / "new.db"
+        _create_db(old_db, "CREATE TABLE t (id INTEGER PRIMARY KEY);")
+        _create_db(new_db, "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT);")
+
+        class _TtyStringIO(io.StringIO):
+            def isatty(self) -> bool:
+                return True
+
+        def _run_with_tty(argv: list[str], env: dict[str, str]) -> tuple[int, str]:
+            out = _TtyStringIO()
+            with (
+                mock.patch.dict(os.environ, env, clear=False),
+                contextlib.redirect_stdout(out),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                code = main(argv)
+            return code, out.getvalue()
+
+        # Non-empty NO_COLOR disables ANSI even on a TTY
+        code, out = _run_with_tty([str(old_db), str(new_db)], {"NO_COLOR": "1"})
+        self.assertEqual(code, 1)
+        self.assertNotIn("\033[", out)
+
+        # Empty NO_COLOR does not disable ANSI on a TTY (per no-color.org)
+        code_empty, out_empty = _run_with_tty([str(old_db), str(new_db)], {"NO_COLOR": ""})
+        self.assertEqual(code_empty, 1)
+        self.assertIn("\033[", out_empty)
+
+        # Explicit --color overrides NO_COLOR
+        code_force, out_force = _run_with_tty([str(old_db), str(new_db), "--color"], {"NO_COLOR": "1"})
+        self.assertEqual(code_force, 1)
+        self.assertIn("\033[", out_force)
+
     def test_python_m_sqlitediff_version(self) -> None:
         proc = subprocess.run(
             [sys.executable, "-m", "sqlitediff", "--version"],
@@ -156,6 +254,34 @@ class TestMcpServer(unittest.TestCase):
             self.assertFalse(resps[0]["result"]["isError"])
             self.assertFalse(resps[1]["result"]["isError"])
             self.assertIn("ADD COLUMN", resps[1]["result"]["content"][0]["text"])
+
+    def test_mcp_exclude_tables(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            old_db, new_db = Path(tmp) / "old.db", Path(tmp) / "new.db"
+            _create_db(old_db, "CREATE TABLE users (id INTEGER PRIMARY KEY); CREATE TABLE sessions (id INTEGER PRIMARY KEY);")
+            _create_db(
+                new_db,
+                "CREATE TABLE users (id INTEGER PRIMARY KEY); CREATE TABLE sessions (id INTEGER PRIMARY KEY, token TEXT);",
+            )
+            resp = handle_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "sqlitediff_compare",
+                        "arguments": {
+                            "old": str(old_db),
+                            "new": str(new_db),
+                            "exclude_tables": ["sessions"],
+                        },
+                    },
+                }
+            )
+            assert resp is not None
+            self.assertFalse(resp["result"]["isError"])
+            payload = json.loads(resp["result"]["content"][0]["text"])
+            self.assertFalse(payload["has_changes"])
 
 
 if __name__ == "__main__":

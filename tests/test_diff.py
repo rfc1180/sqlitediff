@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from sqlitediff import diff_databases, generate_sql
+from sqlitediff import diff_databases, format_summary, generate_sql
 
 
 def _create_db(path: Path, statements: str) -> None:
@@ -132,6 +132,93 @@ class TestSchemaDiff(_TempDBTestCase):
         diff_b = diff_databases(str(old_db), str(new_db), tables=["b"])
         self.assertTrue(diff_b.has_changes)
         self.assertEqual([t.name for t in diff_b.schema.tables_modified], ["b"])
+
+    def test_exclude_tables_filter(self) -> None:
+        old_db, new_db = self.root / "old.db", self.root / "new.db"
+        _create_db(
+            old_db,
+            """
+            CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
+            CREATE TABLE sessions (id INTEGER PRIMARY KEY, token TEXT);
+            CREATE INDEX idx_sessions_token ON sessions(token);
+            CREATE TRIGGER trg_sessions AFTER INSERT ON sessions BEGIN SELECT 1; END;
+            INSERT INTO users VALUES (1, 'alice');
+            INSERT INTO sessions VALUES (1, 'old-tok');
+            """,
+        )
+        _create_db(
+            new_db,
+            """
+            CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
+            CREATE TABLE sessions (id INTEGER PRIMARY KEY, token TEXT, expires_at INTEGER);
+            CREATE TABLE audit_log (id INTEGER PRIMARY KEY, event TEXT);
+            CREATE INDEX idx_sessions_exp ON sessions(expires_at);
+            CREATE TRIGGER trg_sessions AFTER DELETE ON sessions BEGIN SELECT 1; END;
+            INSERT INTO users VALUES (1, 'alice');
+            INSERT INTO sessions VALUES (1, 'new-tok', 999);
+            INSERT INTO audit_log VALUES (1, 'login');
+            """,
+        )
+
+        diff = diff_databases(
+            str(old_db),
+            str(new_db),
+            include_data=True,
+            exclude_tables=["sessions", "audit_log"],
+        )
+        self.assertFalse(diff.has_changes)
+
+        partial = diff_databases(str(old_db), str(new_db), exclude_tables=["sessions"])
+        self.assertTrue(partial.has_changes)
+        self.assertEqual([t.name for t in partial.schema.tables_added], ["audit_log"])
+        self.assertEqual(partial.schema.tables_modified, [])
+        self.assertEqual(partial.schema.indexes_added, [])
+        self.assertEqual(partial.schema.triggers_modified, [])
+
+        combined = diff_databases(
+            str(old_db),
+            str(new_db),
+            tables=["users", "audit_log"],
+            exclude_tables=["audit_log"],
+        )
+        self.assertFalse(combined.has_changes)
+
+    def test_format_summary_schema_and_data(self) -> None:
+        old_db, new_db = self.root / "old.db", self.root / "new.db"
+        _create_db(
+            old_db,
+            """
+            CREATE TABLE legacy (id INTEGER PRIMARY KEY);
+            CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, bio TEXT);
+            INSERT INTO users VALUES (1, 'alice', 'old'), (2, 'bob', 'bye');
+            """,
+        )
+        _create_db(
+            new_db,
+            """
+            CREATE TABLE sessions (id INTEGER PRIMARY KEY, token TEXT);
+            CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, role TEXT DEFAULT 'member');
+            CREATE INDEX idx_sessions_token ON sessions(token);
+            INSERT INTO users VALUES (1, 'alice', 'admin'), (3, 'carol', 'member'), (4, 'dave', 'member');
+            """,
+        )
+
+        same = diff_databases(str(old_db), str(old_db))
+        self.assertEqual(format_summary(same), "No differences found.\n")
+
+        diff = diff_databases(str(old_db), str(new_db), include_data=True, limit=2)
+        summary = format_summary(diff, color=False)
+        self.assertIn("Summary:", summary)
+        self.assertIn("Tables:", summary)
+        self.assertIn("+1 / ~1 / -1", summary)
+        self.assertIn("Columns:", summary)
+        self.assertIn("Indexes:", summary)
+        self.assertIn("Data:", summary)
+        self.assertIn("users:", summary)
+        self.assertIn("truncated", summary)
+
+        colored = format_summary(diff, color=True)
+        self.assertIn("\033[", colored)
 
     def test_readonly_mode_opens_chmod_0444_file(self) -> None:
         old_db, new_db = self.root / "ro_old.db", self.root / "ro_new.db"
