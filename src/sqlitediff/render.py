@@ -132,6 +132,62 @@ def format_human(diff: DatabaseDiff, *, color: bool = False) -> str:
     return "\n".join(lines) + "\n"
 
 
+def format_summary(diff: DatabaseDiff, *, color: bool = False) -> str:
+    """Format a compact one-screen summary of schema and row drift counts."""
+    if not diff.has_changes:
+        return _paint(color, "dim", "No differences found.") + "\n"
+
+    lines: list[str] = [_paint(color, "bold", f"Summary: {diff.old_path} -> {diff.new_path}")]
+    s = diff.schema
+
+    def _counts(added: int, modified: int, dropped: int) -> str:
+        return " / ".join(
+            (
+                _paint(color, "green", f"+{added}"),
+                _paint(color, "yellow", f"~{modified}"),
+                _paint(color, "red", f"-{dropped}"),
+            )
+        )
+
+    schema_rows = [
+        ("Tables", len(s.tables_added), len(s.tables_modified), len(s.tables_dropped)),
+        (
+            "Columns",
+            sum(len(t.columns_added) for t in s.tables_modified),
+            sum(len(t.columns_modified) for t in s.tables_modified),
+            sum(len(t.columns_dropped) for t in s.tables_modified),
+        ),
+        ("Indexes", len(s.indexes_added), len(s.indexes_modified), len(s.indexes_dropped)),
+        ("Views", len(s.views_added), len(s.views_modified), len(s.views_dropped)),
+        ("Triggers", len(s.triggers_added), len(s.triggers_modified), len(s.triggers_dropped)),
+    ]
+    for label, added, modified, dropped in schema_rows:
+        if added or modified or dropped:
+            padded = f"{label}:".ljust(10)
+            lines.append(f"  {_paint(color, 'cyan', padded)} {_counts(added, modified, dropped)}")
+
+    if diff.data is not None and diff.data.has_changes:
+        tables = diff.data.tables
+        total_ins = sum(len(t.inserts) for t in tables)
+        total_upd = sum(len(t.updates) for t in tables)
+        total_del = sum(len(t.deletes) for t in tables)
+        total_changes = sum(t.total_changes for t in tables)
+        suffix = f" ({total_changes} total, truncated)" if any(t.truncated for t in tables) else ""
+        tbl_word = "table" if len(tables) == 1 else "tables"
+        lines.append(
+            f"  {_paint(color, 'cyan', 'Data:     ')} "
+            f"{len(tables)} {tbl_word} ({_counts(total_ins, total_upd, total_del)}){suffix}"
+        )
+        for tbl_data in tables:
+            trunc = f" ({tbl_data.total_changes} total, truncated)" if tbl_data.truncated else ""
+            lines.append(
+                f"    {tbl_data.table}: "
+                f"{_counts(len(tbl_data.inserts), len(tbl_data.updates), len(tbl_data.deletes))}{trunc}"
+            )
+
+    return "\n".join(lines) + "\n"
+
+
 def format_json(diff: DatabaseDiff) -> str:
     """Format a DatabaseDiff as pretty-printed JSON."""
     return json.dumps(diff.to_dict(), indent=2, ensure_ascii=False) + "\n"

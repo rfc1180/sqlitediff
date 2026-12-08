@@ -12,7 +12,7 @@ from typing import Any, TextIO
 
 from sqlitediff import __version__
 from sqlitediff.diff import diff_databases
-from sqlitediff.render import format_human, format_json, generate_sql
+from sqlitediff.render import format_human, format_json, format_summary, generate_sql
 
 PROTOCOL_VERSION = "2024-11-05"
 
@@ -145,6 +145,7 @@ def _build_parser() -> argparse.ArgumentParser:
     fmt = parser.add_mutually_exclusive_group()
     fmt.add_argument("--sql", action="store_true", help="Output executable SQL migration script")
     fmt.add_argument("--json", action="store_true", dest="as_json", help="Output structured JSON diff")
+    fmt.add_argument("--summary", action="store_true", help="Output compact drift summary counts")
     parser.add_argument("--tables", metavar="T1,T2", help="Comma-separated table names to compare")
     parser.add_argument(
         "--limit",
@@ -203,6 +204,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stdout.write(generate_sql(diff))
     elif args.as_json:
         sys.stdout.write(format_json(diff))
+    elif args.summary:
+        sys.stdout.write(format_summary(diff, color=_use_color(args)))
     else:
         sys.stdout.write(format_human(diff, color=_use_color(args)))
 

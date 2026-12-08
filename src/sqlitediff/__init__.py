@@ -24,7 +24,7 @@ from sqlitediff.diff import (
     load_schema,
     open_readonly,
 )
-from sqlitediff.render import format_human, format_json, generate_sql
+from sqlitediff.render import format_human, format_json, format_summary, generate_sql
 
 __all__ = [
     "__version__",
@@ -46,6 +46,7 @@ __all__ = [
     "diff_schemas",
     "format_human",
     "format_json",
+    "format_summary",
     "generate_sql",
     "load_schema",
     "open_readonly",
