@@ -1,5 +1,8 @@
 # sqlitediff
 
+[![CI](https://github.com/rfc1180/sqlitediff/actions/workflows/ci.yml/badge.svg)](https://github.com/rfc1180/sqlitediff/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 Zero-dependency Python CLI & MCP server to diff SQLite schemas and row-level data and generate executable SQL migrations.
 
 ```text
@@ -37,6 +40,10 @@ Data:
 ## Install
 
 ```bash
+# Try instantly without installing (requires uv)
+uvx --from git+https://github.com/rfc1180/sqlitediff.git sqlitediff --help
+
+# Or install permanently
 pip install git+https://github.com/rfc1180/sqlitediff.git
 ```
 
@@ -91,6 +98,11 @@ Expose `sqlitediff_compare` and `sqlitediff_migration_sql` over stdio with zero 
 | `0` | Databases are identical |
 | `1` | Differences found |
 | `2` | Error (missing/invalid file or invalid arguments) |
+
+## Related
+
+- [envguard](https://github.com/rfc1180/envguard) — `.env` validator, secret-leak catcher & template generator
+- [tokencut](https://github.com/rfc1180/tokencut) — codebase LLM token-weight & context budget profiler
 
 ## License
 
