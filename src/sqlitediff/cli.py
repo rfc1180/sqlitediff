@@ -31,6 +31,11 @@ _MCP_TOOL_SCHEMA: dict[str, Any] = {
             "items": {"type": "string"},
             "description": "Optional list of table names to compare.",
         },
+        "exclude_tables": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Optional list of table names to exclude from comparison.",
+        },
         "limit": {
             "type": "integer",
             "default": 1000,
@@ -96,11 +101,15 @@ def handle_request(request: dict[str, Any]) -> dict[str, Any] | None:
             return _rpc_error(req_id, -32602, f"Unknown tool: {name}")
         try:
             tables = [str(t) for t in arguments["tables"]] if arguments.get("tables") else None
+            exclude_tables = (
+                [str(t) for t in arguments["exclude_tables"]] if arguments.get("exclude_tables") else None
+            )
             diff = diff_databases(
                 str(arguments["old"]),
                 str(arguments["new"]),
                 include_data=bool(arguments.get("include_data", False)),
                 tables=tables,
+                exclude_tables=exclude_tables,
                 limit=max(0, int(arguments.get("limit", 1000))),
             )
             text = format_json(diff).strip() if name == "sqlitediff_compare" else generate_sql(diff)
@@ -147,6 +156,7 @@ def _build_parser() -> argparse.ArgumentParser:
     fmt.add_argument("--json", action="store_true", dest="as_json", help="Output structured JSON diff")
     fmt.add_argument("--summary", action="store_true", help="Output compact drift summary counts")
     parser.add_argument("--tables", metavar="T1,T2", help="Comma-separated table names to compare")
+    parser.add_argument("--exclude-tables", metavar="T1,T2", help="Comma-separated table names to skip")
     parser.add_argument(
         "--limit",
         type=int,
@@ -163,9 +173,13 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _use_color(args: argparse.Namespace) -> bool:
-    if args.no_color or (not args.color and os.environ.get("NO_COLOR") is not None):
+    if args.no_color:
         return False
-    return bool(args.color or (hasattr(sys.stdout, "isatty") and sys.stdout.isatty()))
+    if args.color:
+        return True
+    if os.environ.get("NO_COLOR"):
+        return False
+    return bool(hasattr(sys.stdout, "isatty") and sys.stdout.isatty())
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -188,14 +202,28 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
 
     tables: list[str] | None = None
-    if args.tables:
+    if args.tables is not None:
         tables = [t.strip() for t in args.tables.split(",") if t.strip()]
         if not tables:
             print("sqlitediff: error: --tables must specify at least one table name", file=sys.stderr)
             return 2
 
+    exclude_tables: list[str] | None = None
+    if args.exclude_tables is not None:
+        exclude_tables = [t.strip() for t in args.exclude_tables.split(",") if t.strip()]
+        if not exclude_tables:
+            print("sqlitediff: error: --exclude-tables must specify at least one table name", file=sys.stderr)
+            return 2
+
     try:
-        diff = diff_databases(args.old, args.new, include_data=args.data, tables=tables, limit=args.limit)
+        diff = diff_databases(
+            args.old,
+            args.new,
+            include_data=args.data,
+            tables=tables,
+            exclude_tables=exclude_tables,
+            limit=args.limit,
+        )
     except (FileNotFoundError, IsADirectoryError, sqlite3.DatabaseError, OSError) as exc:
         print(f"sqlitediff: error: {exc}", file=sys.stderr)
         return 2

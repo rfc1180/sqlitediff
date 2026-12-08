@@ -343,10 +343,21 @@ def open_readonly(path: str | os.PathLike[str]) -> sqlite3.Connection:
     return conn
 
 
-def load_schema(conn: sqlite3.Connection, tables_filter: set[str] | None = None) -> DatabaseSchema:
+def load_schema(
+    conn: sqlite3.Connection,
+    tables_filter: set[str] | None = None,
+    exclude_tables: set[str] | None = None,
+) -> DatabaseSchema:
     """Introspect tables, columns, indexes, triggers, and views from a connection."""
     schema = DatabaseSchema()
     cur = conn.cursor()
+
+    def _is_included(name: str) -> bool:
+        if tables_filter is not None and name not in tables_filter:
+            return False
+        if exclude_tables is not None and name in exclude_tables:
+            return False
+        return True
 
     cur.execute(
         "SELECT type, name, tbl_name, sql FROM sqlite_master "
@@ -356,7 +367,7 @@ def load_schema(conn: sqlite3.Connection, tables_filter: set[str] | None = None)
     for obj_type, name, tbl_name, raw_sql in cur.fetchall():
         sql = raw_sql.strip()
         if obj_type == "table":
-            if tables_filter is not None and name not in tables_filter:
+            if not _is_included(name):
                 continue
             columns = [
                 ColumnInfo(
@@ -371,13 +382,13 @@ def load_schema(conn: sqlite3.Connection, tables_filter: set[str] | None = None)
             ]
             schema.tables[name] = TableInfo(name=name, sql=sql, columns=columns)
         elif obj_type == "index":
-            if tables_filter is None or tbl_name in tables_filter:
+            if _is_included(tbl_name):
                 schema.indexes[name] = IndexInfo(name=name, table=tbl_name, sql=sql)
         elif obj_type == "trigger":
-            if tables_filter is None or tbl_name in tables_filter:
+            if _is_included(tbl_name):
                 schema.triggers[name] = TriggerInfo(name=name, table=tbl_name, sql=sql)
         elif obj_type == "view":
-            if tables_filter is None or name in tables_filter:
+            if _is_included(name):
                 schema.views[name] = ViewInfo(name=name, sql=sql)
 
     return schema
@@ -579,16 +590,18 @@ def diff_databases(
     *,
     include_data: bool = False,
     tables: list[str] | None = None,
+    exclude_tables: list[str] | None = None,
     limit: int = 1000,
 ) -> DatabaseDiff:
     """Open both SQLite databases read-only and compute schema (and optional data) diff."""
     tables_filter = set(tables) if tables else None
+    excluded = set(exclude_tables) if exclude_tables else None
     with (
         contextlib.closing(open_readonly(old_path)) as old_conn,
         contextlib.closing(open_readonly(new_path)) as new_conn,
     ):
-        old_schema = load_schema(old_conn, tables_filter=tables_filter)
-        new_schema = load_schema(new_conn, tables_filter=tables_filter)
+        old_schema = load_schema(old_conn, tables_filter=tables_filter, exclude_tables=excluded)
+        new_schema = load_schema(new_conn, tables_filter=tables_filter, exclude_tables=excluded)
         schema_diff = diff_schemas(old_schema, new_schema)
         data_diff = (
             diff_data(old_conn, new_conn, old_schema, new_schema, limit=limit)
