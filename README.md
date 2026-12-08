@@ -1,6 +1,6 @@
 # sqlitediff
 
-Zero-dependency Python CLI to diff SQLite schemas and row-level data and generate executable SQL migrations.
+Zero-dependency Python CLI & MCP server to diff SQLite schemas and row-level data and generate executable SQL migrations.
 
 ```text
 $ sqlitediff old.db new.db --data
@@ -27,12 +27,12 @@ Data:
 
 ## Features
 
-- **Zero dependencies** — pure Python 3.10+ standard library (`sqlite3`).
-- **Read-only by default** — opens both databases in SQLite URI `mode=ro` with `PRAGMA query_only = ON`, so source files are never modified.
-- **Full schema diff** — detects added, dropped, and modified tables, columns (`type`, `NOT NULL`, `DEFAULT`, `PRIMARY KEY`), indexes, views, and triggers.
-- **Row-level data diff (`--data`)** — reports inserts, updates, and deletes keyed by primary key (single or composite) or `rowid`, with `--tables` and `--limit`.
-- **Executable SQL migrations (`--sql`)** — generates transaction-wrapped `CREATE TABLE`, `DROP TABLE`, `ALTER TABLE`, `CREATE INDEX`, `DROP INDEX`, and row-level `INSERT` / `UPDATE` / `DELETE` statements.
-- **Machine-readable output (`--json`)** and **CI-friendly exit codes**.
+- **Zero dependencies** — pure Python 3.10+ stdlib (`sqlite3`).
+- **Strictly read-only** — opens databases with SQLite URI `mode=ro` and `PRAGMA query_only = ON`.
+- **Full schema diff** — tables, columns (`type`, `NOT NULL`, `DEFAULT`, `PRIMARY KEY`), indexes, views, and triggers.
+- **Row-level data diff (`--data`)** — inserts, updates, and deletes keyed by single/composite PK or `rowid`, with `--tables` and `--limit`.
+- **Executable SQL migrations (`--sql`)** — transaction-wrapped `CREATE`/`DROP`/`ALTER` (including table rebuilds) and `INSERT`/`UPDATE`/`DELETE`.
+- **Automation-ready** — structured `--json`, CI exit codes (`0`/`1`/`2`), and built-in MCP stdio server (`--mcp`).
 
 ## Install
 
@@ -40,7 +40,7 @@ Data:
 pip install git+https://github.com/rfc1180/sqlitediff.git
 ```
 
-Or run directly from a checkout:
+Or run from a checkout:
 
 ```bash
 PYTHONPATH=src python3 -m sqlitediff old.db new.db
@@ -49,20 +49,11 @@ PYTHONPATH=src python3 -m sqlitediff old.db new.db
 ## Usage
 
 ```bash
-# Compare schemas (colorized human-readable diff)
-sqlitediff old.db new.db
-
-# Include row-level data changes
-sqlitediff old.db new.db --data
-
-# Generate an executable SQL migration script
-sqlitediff old.db new.db --data --sql > migrate.sql
-
-# Output structured JSON for scripts or CI
-sqlitediff old.db new.db --data --json
-
-# Limit comparison to specific tables and cap row diffs per table
-sqlitediff old.db new.db --data --tables users,sessions --limit 100
+sqlitediff old.db new.db                                  # Schema diff
+sqlitediff old.db new.db --data                           # Schema + row-level data diff
+sqlitediff old.db new.db --data --sql > migrate.sql       # Executable SQL migration
+sqlitediff old.db new.db --data --json                    # Machine-readable JSON
+sqlitediff old.db new.db --data --tables users --limit 50 # Filtered & bounded
 ```
 
 ## Flags
@@ -70,17 +61,17 @@ sqlitediff old.db new.db --data --tables users,sessions --limit 100
 | Flag | Description |
 | --- | --- |
 | `--data` | Include row-level data diff (inserts, updates, deletes) |
-| `--sql` | Output an executable SQL migration script wrapped in `BEGIN TRANSACTION; ... COMMIT;` |
-| `--json` | Output machine-readable JSON diff |
-| `--tables T1,T2` | Comma-separated list of table names to compare |
-| `--limit N` | Max row changes per table with `--data` (`0` for unlimited, default: `1000`) |
-| `--color` / `--no-color` | Force or disable ANSI color output (respects `NO_COLOR`) |
-| `--mcp` | Run as a zero-dependency MCP stdio server (`sqlitediff_compare`, `sqlitediff_migration_sql`) |
+| `--sql` | Output transaction-wrapped SQL migration (`BEGIN TRANSACTION; ... COMMIT;`) |
+| `--json` | Output structured JSON diff |
+| `--tables T1,T2` | Comma-separated list of tables to compare |
+| `--limit N` | Max row changes per table with `--data` (`0` = unlimited, default: `1000`) |
+| `--color` / `--no-color` | Force or disable ANSI colors (respects `NO_COLOR`) |
+| `--mcp` | Run as a zero-dependency MCP stdio server |
 | `--version` | Show version and exit |
 
-## Use as an MCP Server (Cursor / Claude / Codex)
+## MCP Server (Cursor / Claude / Codex)
 
-`sqlitediff` ships with a built-in zero-dependency MCP stdio server so AI coding agents can diff SQLite schemas/data and generate safe SQL migrations directly:
+Expose `sqlitediff_compare` and `sqlitediff_migration_sql` over stdio with zero dependencies:
 
 ```json
 {
@@ -97,9 +88,9 @@ sqlitediff old.db new.db --data --tables users,sessions --limit 100
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Databases are identical (within the selected scope) |
+| `0` | Databases are identical |
 | `1` | Differences found |
-| `2` | Error (missing file, invalid SQLite database, or invalid arguments) |
+| `2` | Error (missing/invalid file or invalid arguments) |
 
 ## License
 

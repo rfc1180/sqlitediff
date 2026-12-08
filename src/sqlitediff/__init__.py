@@ -6,27 +6,25 @@ __version__ = "0.2.0"
 
 from sqlitediff.diff import (
     ColumnChange,
+    ColumnInfo,
     DatabaseDiff,
+    DatabaseSchema,
     DataDiff,
+    IndexInfo,
     ObjectChange,
     RowUpdate,
     SchemaDiff,
     TableDataDiff,
     TableDiff,
-    diff_databases,
-    diff_schemas,
-)
-from sqlitediff.schema import (
-    ColumnInfo,
-    DatabaseSchema,
-    IndexInfo,
     TableInfo,
     TriggerInfo,
     ViewInfo,
+    diff_databases,
+    diff_schemas,
     load_schema,
     open_readonly,
 )
-from sqlitediff.sqlgen import generate_sql
+from sqlitediff.render import format_human, format_json, generate_sql
 
 __all__ = [
     "__version__",
@@ -46,6 +44,8 @@ __all__ = [
     "ViewInfo",
     "diff_databases",
     "diff_schemas",
+    "format_human",
+    "format_json",
     "generate_sql",
     "load_schema",
     "open_readonly",
