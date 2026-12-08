@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from sqlitediff import __version__
 from sqlitediff.diff import diff_databases
 from sqlitediff.formatters import format_human, format_json
+from sqlitediff.mcp_server import serve_stdio
 from sqlitediff.sqlgen import generate_sql
 
 
@@ -19,8 +20,8 @@ def _build_parser() -> argparse.ArgumentParser:
         prog="sqlitediff",
         description="Compare two SQLite database files (schema and optional data) and generate SQL migrations.",
     )
-    parser.add_argument("old", help="Path to the source (old) SQLite database file")
-    parser.add_argument("new", help="Path to the target (new) SQLite database file")
+    parser.add_argument("old", nargs="?", help="Path to the source (old) SQLite database file")
+    parser.add_argument("new", nargs="?", help="Path to the target (new) SQLite database file")
     parser.add_argument(
         "--data",
         action="store_true",
@@ -62,6 +63,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Disable ANSI color output",
     )
     parser.add_argument(
+        "--mcp",
+        action="store_true",
+        help="Run sqlitediff as a zero-dependency MCP stdio server",
+    )
+    parser.add_argument(
         "--version",
         action="version",
         version=f"%(prog)s {__version__}",
@@ -86,6 +92,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     except SystemExit as exc:
         code = exc.code
         return int(code) if isinstance(code, int) else 2
+
+    if args.mcp:
+        return serve_stdio()
+
+    if not args.old or not args.new:
+        parser.print_usage(sys.stderr)
+        print("sqlitediff: error: the following arguments are required: old, new", file=sys.stderr)
+        return 2
 
     if args.limit < 0:
         print("sqlitediff: error: --limit must be >= 0", file=sys.stderr)

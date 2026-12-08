@@ -75,7 +75,23 @@ sqlitediff old.db new.db --data --tables users,sessions --limit 100
 | `--tables T1,T2` | Comma-separated list of table names to compare |
 | `--limit N` | Max row changes per table with `--data` (`0` for unlimited, default: `1000`) |
 | `--color` / `--no-color` | Force or disable ANSI color output (respects `NO_COLOR`) |
+| `--mcp` | Run as a zero-dependency MCP stdio server (`sqlitediff_compare`, `sqlitediff_migration_sql`) |
 | `--version` | Show version and exit |
+
+## Use as an MCP Server (Cursor / Claude / Codex)
+
+`sqlitediff` ships with a built-in zero-dependency MCP stdio server so AI coding agents can diff SQLite schemas/data and generate safe SQL migrations directly:
+
+```json
+{
+  "mcpServers": {
+    "sqlitediff": {
+      "command": "sqlitediff",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
 
 ## Exit Codes
 
